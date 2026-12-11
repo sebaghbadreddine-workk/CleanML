@@ -51,12 +51,20 @@ export default function TabBenchmark({ sessionData, benchmarkData, onBenchmarkRu
   const metrics = benchmarkData?.metrics || {};
   const metricKeys = Object.keys(metrics);
 
-  const chartComparisonData = metricKeys.map((k) => ({
-    metric: k,
-    Raw: metrics[k].raw,
-    Cleaned: metrics[k].cleaned,
-    unit: metrics[k].unit,
-  }));
+  const chartComparisonData = metricKeys.map((k) => {
+    const isRocAuc = k.toLowerCase().includes('roc');
+    const rawVal = isRocAuc ? Number((metrics[k].raw * 100).toFixed(2)) : metrics[k].raw;
+    const cleanVal = isRocAuc ? Number((metrics[k].cleaned * 100).toFixed(2)) : metrics[k].cleaned;
+    return {
+      metric: isRocAuc ? `${k} (%)*` : k,
+      Raw: rawVal,
+      Cleaned: cleanVal,
+      originalRaw: metrics[k].raw,
+      originalCleaned: metrics[k].cleaned,
+      unit: isRocAuc ? '%' : metrics[k].unit,
+      isRocAuc,
+    };
+  });
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -197,12 +205,14 @@ export default function TabBenchmark({ sessionData, benchmarkData, onBenchmarkRu
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Side-by-Side Metric Comparison Bar Chart */}
           <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                 <BarChart2 className="w-4 h-4 text-amber-500" />
                 Raw vs. Cleaned Metric Benchmark
               </h3>
-              <span className="text-[10px] text-slate-400 font-mono">Higher = Better for Accuracy/F1/ROC/R²</span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                Higher = Better • *ROC-AUC scaled to % for visual comparison
+              </span>
             </div>
 
             <div className="h-60 w-full">
@@ -219,6 +229,13 @@ export default function TabBenchmark({ sessionData, benchmarkData, onBenchmarkRu
                       fontSize: '11px',
                       border: 'none',
                     }}
+                    formatter={(value, name, item) => {
+                      if (item?.payload?.isRocAuc) {
+                        const orig = name === 'Raw Baseline Model' ? item.payload.originalRaw : item.payload.originalCleaned;
+                        return [`${value}% (Score: ${orig})`, name];
+                      }
+                      return [`${value}${item?.payload?.unit === '%' ? '%' : ''}`, name];
+                    }}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Bar dataKey="Raw" name="Raw Baseline Model" fill="#94a3b8" radius={[4, 4, 0, 0]} />
@@ -226,6 +243,11 @@ export default function TabBenchmark({ sessionData, benchmarkData, onBenchmarkRu
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            {chartComparisonData.some((c) => c.isRocAuc) && (
+              <p className="text-[10px] text-slate-400 italic">
+                * Note: ROC-AUC is scaled from (0–1) to (0–100%) in this chart so its bar height matches the scale of Accuracy and F1-Score. The KPI card above reflects the exact decimal score.
+              </p>
+            )}
           </div>
 
           {/* Top Feature Importances */}
