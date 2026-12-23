@@ -152,9 +152,9 @@ class SafeFeatureSelector(BaseEstimator, TransformerMixin):
             if y is None:
                 raise ValueError("Model-based feature selection requires target y.")
             if self.problem_type == "classification":
-                base_est = RandomForestClassifier(n_estimators=50, max_depth=8, random_state=self.random_state, n_jobs=-1)
+                base_est = RandomForestClassifier(n_estimators=50, max_depth=8, random_state=self.random_state, n_jobs=1)
             else:
-                base_est = RandomForestRegressor(n_estimators=50, max_depth=8, random_state=self.random_state, n_jobs=-1)
+                base_est = RandomForestRegressor(n_estimators=50, max_depth=8, random_state=self.random_state, n_jobs=1)
 
             max_feats = None
             if self.k is not None:

@@ -11,7 +11,7 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from api.session import create_session, get_session, SESSIONS
+from api.session import create_session, get_session, get_persistence_store, SESSIONS
 from core.analyzer import compute_distribution_chart_data
 from core.pipeline import LeakageFreePipeline, preview_single_feature_transformation
 from core.model_eval import run_benchmark
@@ -77,8 +77,10 @@ async def upload_dataset(
             df = pd.read_csv(filepath)
             dataset_name = sample_id.replace("_", " ").title()
         elif file:
-            filename = file.filename.lower()
+            filename = (file.filename or "").lower()
             contents = await file.read()
+            if len(contents) > 25 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="File exceeds 25 MB upload limit.")
             if filename.endswith(".csv"):
                 # Try UTF-8 and latin-1 encodings
                 try:
@@ -115,6 +117,7 @@ async def upload_dataset(
 
         return {
             "session_id": session.session_id,
+            "project_id": session.session_id,
             "name": session.name,
             "rows_total": len(df),
             "columns": list(df.columns),
@@ -122,9 +125,15 @@ async def upload_dataset(
             "test_rows": len(session.test_raw),
             "is_supervised": session.is_supervised,
             "target_col": session.target_col,
+            "problem_info": session.problem_info,
+            "split_config": session.split_config,
             "dtype_conversions": session.dtype_conversions
         }
 
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Data ingestion error: {str(e)}")
 
@@ -212,6 +221,10 @@ def apply_pipeline(session_id: str, payload: ApplyConfigRequest):
         raise HTTPException(status_code=404, detail="Session not found.")
 
     session.user_configs = payload.configurations
+    try:
+        get_persistence_store().update_project_configs(session_id, user_configs=session.user_configs)
+    except Exception:
+        pass
 
     pipeline = LeakageFreePipeline(
         config_by_feature=session.user_configs,

@@ -39,3 +39,12 @@ data/*_Audit_Report.xlsx
 data/*_cleaned_*.csv
 data/*_cleaned_*.xlsx
 
+# V2 Runtime storage, SQLite DB, model artifacts & predictions
+runtime/
+*.db
+*.sqlite
+*.sqlite3
+*.joblib
+*.pkl
+
+

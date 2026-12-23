@@ -202,7 +202,7 @@ def run_cv_and_tuning(
                 param_grid=prefixed_space,
                 scoring=primary_scorer,
                 cv=cv_splitter,
-                n_jobs=-1,
+                n_jobs=1,
                 refit=True,
                 error_score=np.nan,
             )
@@ -216,7 +216,7 @@ def run_cv_and_tuning(
                 scoring=primary_scorer,
                 cv=cv_splitter,
                 random_state=tuning_config.random_state,
-                n_jobs=-1,
+                n_jobs=1,
                 refit=True,
                 error_score=np.nan,
             )
@@ -258,7 +258,7 @@ def run_cv_and_tuning(
             y_train,
             cv=cv_splitter,
             scoring=scoring_dict,
-            n_jobs=-1,
+            n_jobs=1,
             error_score=np.nan,
         )
     else:
@@ -272,7 +272,7 @@ def run_cv_and_tuning(
             y_train,
             cv=cv_splitter,
             scoring=scoring_dict,
-            n_jobs=-1,
+            n_jobs=1,
             error_score=np.nan,
         )
         best_pipeline.fit(X_train, y_train)

@@ -859,6 +859,7 @@ class TrainingJobManager:
         self._lock = threading.Lock()
         self._jobs: Dict[str, TrainingJobRecord] = {}
         self._start_times: Dict[str, float] = {}
+        self._shutdown = False
 
     def has_active_job(self, project_id: str) -> bool:
         with self._lock:
@@ -869,6 +870,8 @@ class TrainingJobManager:
 
     def submit_job(self, project_id: str, job_type: str, fn, on_complete=None) -> TrainingJobRecord:
         with self._lock:
+            if self._shutdown:
+                raise RuntimeError("Training job manager is shutting down and cannot accept new jobs.")
             if any(j.project_id == project_id and j.status in ("queued", "running") for j in self._jobs.values()):
                 raise RuntimeError("A training job is already running for this project. Wait for it to finish before submitting another.")
             job_id = f"job_{uuid.uuid4().hex[:10]}"
@@ -923,4 +926,12 @@ class TrainingJobManager:
             if copy.status == "running" and job_id in self._start_times:
                 copy.elapsed_seconds = round(time.perf_counter() - self._start_times[job_id], 3)
             return copy
+
+    def shutdown(self, wait: bool = True, cancel_futures: bool = True) -> None:
+        with self._lock:
+            if self._shutdown:
+                return
+            self._shutdown = True
+            executor = self._executor
+        executor.shutdown(wait=wait, cancel_futures=cancel_futures)
 

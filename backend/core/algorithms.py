@@ -561,20 +561,26 @@ def _sklearn_param_translate(algorithm_id: str, params: Dict[str, Any]) -> Dict[
     return out
 
 
-def build_estimator(algorithm_id: str, problem_type: str, params: Optional[Dict[str, Any]] = None, random_state: int = 42):
+def build_estimator(
+    algorithm_id: str,
+    problem_type: str,
+    params: Optional[Dict[str, Any]] = None,
+    random_state: int = 42,
+    n_jobs: int = 1,
+):
     cleaned = normalize_algorithm_params(algorithm_id, problem_type, params)
     sk_params = _sklearn_param_translate(algorithm_id, cleaned)
 
     if algorithm_id == "decision_tree_classifier":
         return DecisionTreeClassifier(random_state=random_state, **sk_params)
     if algorithm_id == "random_forest_classifier":
-        return RandomForestClassifier(random_state=random_state, n_jobs=-1, **sk_params)
+        return RandomForestClassifier(random_state=random_state, n_jobs=n_jobs, **sk_params)
     if algorithm_id == "logistic_regression":
         return LogisticRegression(random_state=random_state, **sk_params)
     if algorithm_id == "decision_tree_regressor":
         return DecisionTreeRegressor(random_state=random_state, **sk_params)
     if algorithm_id == "random_forest_regressor":
-        return RandomForestRegressor(random_state=random_state, n_jobs=-1, **sk_params)
+        return RandomForestRegressor(random_state=random_state, n_jobs=n_jobs, **sk_params)
     if algorithm_id == "linear_regression":
         return LinearRegression(**sk_params)
     if algorithm_id == "ridge_regressor":

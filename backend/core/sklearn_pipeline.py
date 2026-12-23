@@ -109,12 +109,21 @@ class ColumnPreprocessorTransformer(BaseEstimator, TransformerMixin):
         self.random_state = random_state
 
     def fit(self, X: pd.DataFrame, y=None):
+        self._fit_internal(X, y=y, compute_train_cache=False)
+        return self
+
+    def fit_transform(self, X: pd.DataFrame, y=None):
+        train_cache = self._fit_internal(X, y=y, compute_train_cache=True)
+        return self._transform_internal(X, train_cache=train_cache)
+
+    def _fit_internal(self, X: pd.DataFrame, y=None, compute_train_cache: bool = False) -> Dict[str, pd.DataFrame]:
         df = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
         self.warnings_: List[str] = []
         self.active_columns_: List[str] = []
         self.col_pipelines_: Dict[str, Dict[str, Any]] = {}
         self.origin_map_: Dict[str, str] = {}
         self.feature_names_out_: List[str] = []
+        train_cache: Dict[str, pd.DataFrame] = {}
 
         include_set = set(self.included_features) if self.included_features is not None else None
 
@@ -205,8 +214,14 @@ class ColumnPreprocessorTransformer(BaseEstimator, TransformerMixin):
                     scaler = MinMaxScaler()
 
                 if scaler is not None:
-                    scaler.fit(imputed.reshape(-1, 1))
+                    if compute_train_cache:
+                        imputed = scaler.fit_transform(imputed.reshape(-1, 1)).ravel()
+                    else:
+                        scaler.fit(imputed.reshape(-1, 1))
                 col_state["scaler"] = scaler
+
+                if compute_train_cache:
+                    train_cache[col] = pd.DataFrame({col: imputed}, index=df.index)
 
                 self.feature_names_out_.append(col)
                 self.origin_map_[col] = col
@@ -242,13 +257,17 @@ class ColumnPreprocessorTransformer(BaseEstimator, TransformerMixin):
                 cat_2d = s_cat.values.reshape(-1, 1)
                 if enc_mode == "onehot":
                     encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
-                    encoder.fit(cat_2d)
+                    arr = encoder.fit_transform(cat_2d) if compute_train_cache else None
+                    if not compute_train_cache:
+                        encoder.fit(cat_2d)
                     col_state["encoder"] = encoder
                     out_names = [f"{col}_{cat}" for cat in encoder.categories_[0]]
                     col_state["out_names"] = out_names
                     for oname in out_names:
                         self.feature_names_out_.append(oname)
                         self.origin_map_[oname] = col
+                    if compute_train_cache:
+                        train_cache[col] = pd.DataFrame(arr, columns=out_names, index=df.index)
 
                 elif enc_mode == "frequency":
                     freq_map = s_cat.value_counts(normalize=True).to_dict()
@@ -256,51 +275,84 @@ class ColumnPreprocessorTransformer(BaseEstimator, TransformerMixin):
                     col_state["out_names"] = [col]
                     self.feature_names_out_.append(col)
                     self.origin_map_[col] = col
+                    if compute_train_cache:
+                        vals = s_cat.map(freq_map).fillna(0.0).astype(float).values
+                        train_cache[col] = pd.DataFrame({col: vals}, index=df.index)
 
                 elif enc_mode == "target" and y is not None:
                     try:
-                        n_unique_y = len(np.unique(y))
+                        y_arr = np.asarray(y)
+                        n_unique_y = len(np.unique(y_arr))
                         target_type = "continuous" if n_unique_y > 15 else ("binary" if n_unique_y == 2 else "multiclass")
-                        cv_splits = min(5, max(2, len(s_cat) // 10))
-                        encoder = TargetEncoder(smooth="auto", cv=cv_splits, target_type=target_type, random_state=self.random_state)
-                        encoder.fit(cat_2d, y)
+                        if target_type in ("binary", "multiclass"):
+                            _, counts = np.unique(y_arr, return_counts=True)
+                            cv_splits = min(5, int(counts.min()))
+                        else:
+                            cv_splits = min(5, max(2, len(s_cat) // 5))
+                        if cv_splits < 2:
+                            raise ValueError("Insufficient samples per class for cross-fitted target encoding.")
+
+                        encoder = TargetEncoder(
+                            smooth="auto",
+                            cv=cv_splits,
+                            target_type=target_type,
+                            random_state=self.random_state,
+                        )
+                        # Always use fit_transform so TargetEncoder performs out-of-fold cross-fitting
+                        # for training data (never leaking row i's own target into row i's feature).
+                        te_arr = encoder.fit_transform(cat_2d, y_arr)
                         col_state["encoder"] = encoder
                         if target_type == "multiclass":
-                            out_names = [f"{col}_te_{i}" for i in range(n_unique_y)]
+                            out_names = [f"{col}_te_{i}" for i in range(te_arr.shape[1])]
                         else:
                             out_names = [col]
+                            if te_arr.ndim == 1:
+                                te_arr = te_arr.reshape(-1, 1)
                         col_state["out_names"] = out_names
                         for oname in out_names:
                             self.feature_names_out_.append(oname)
                             self.origin_map_[oname] = col
+                        if compute_train_cache:
+                            train_cache[col] = pd.DataFrame(te_arr, columns=out_names, index=df.index)
                     except Exception:
                         encoder = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
-                        encoder.fit(cat_2d)
+                        arr = encoder.fit_transform(cat_2d)
                         col_state["encoding"] = "ordinal"
                         col_state["encoder"] = encoder
                         col_state["out_names"] = [col]
                         self.feature_names_out_.append(col)
                         self.origin_map_[col] = col
                         self.warnings_.append(f"Target encoding fallback to ordinal encoding for '{col}'.")
+                        if compute_train_cache:
+                            train_cache[col] = pd.DataFrame(arr, columns=[col], index=df.index)
 
                 else:
                     encoder = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
-                    encoder.fit(cat_2d)
+                    arr = encoder.fit_transform(cat_2d)
                     col_state["encoding"] = "ordinal"
                     col_state["encoder"] = encoder
                     col_state["out_names"] = [col]
                     self.feature_names_out_.append(col)
                     self.origin_map_[col] = col
+                    if compute_train_cache:
+                        train_cache[col] = pd.DataFrame(arr, columns=[col], index=df.index)
 
             self.col_pipelines_[col] = col_state
 
-        return self
+        return train_cache
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        return self._transform_internal(X, train_cache=None)
+
+    def _transform_internal(self, X: pd.DataFrame, train_cache: Optional[Dict[str, pd.DataFrame]] = None) -> pd.DataFrame:
         df = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
         out_parts: List[pd.DataFrame] = []
 
         for col in self.active_columns_:
+            if train_cache is not None and col in train_cache:
+                out_parts.append(train_cache[col])
+                continue
+
             state = self.col_pipelines_[col]
             series = df[col] if col in df.columns else pd.Series(np.nan, index=df.index)
 
