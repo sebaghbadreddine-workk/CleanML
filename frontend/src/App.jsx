@@ -3,6 +3,7 @@ import {
   Database,
   BarChart2,
   Wand2,
+  Hammer,
   Trophy,
   FileSpreadsheet,
   Moon,
@@ -18,6 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import UploadModal from './components/UploadModal';
 import TabEDA from './components/TabEDA';
 import TabPreprocessing from './components/TabPreprocessing';
+import TabBuild from './components/TabBuild';
 import TabBenchmark from './components/TabBenchmark';
 import TabExport from './components/TabExport';
 
@@ -27,6 +29,9 @@ export default function App() {
   const [sessionData, setSessionData] = useState(null);
   const [benchmarkData, setBenchmarkData] = useState(null);
   const [isDark, setIsDark] = useState(false);
+  const [prepVersion, setPrepVersion] = useState(0);
+  const [buildMode, setBuildMode] = useState('guided');
+  const [advancedDraft, setAdvancedDraft] = useState(null);
 
   // Initialize Dark / Light mode
   useEffect(() => {
@@ -80,14 +85,14 @@ export default function App() {
   }, []);
 
   const handlePipelineApplied = (data) => {
-    // Refresh benchmark state if needed
+    setPrepVersion((v) => v + 1);
   };
 
   const tabs = [
     {
       id: 'eda',
-      label: '1. Exploratory Data Analysis',
-      shortLabel: 'EDA Diagnostics',
+      label: '1. Understand (EDA)',
+      shortLabel: 'EDA',
       icon: BarChart2,
       color: 'text-sky-600 dark:text-sky-400',
       activeBg: 'bg-sky-500/10 dark:bg-sky-950/40 border-sky-500 text-sky-700 dark:text-sky-300',
@@ -95,26 +100,35 @@ export default function App() {
     },
     {
       id: 'preprocessing',
-      label: '2. Smart Preprocessing & Cleaning',
-      shortLabel: 'Cleaning Studio',
+      label: '2. Prepare (Clean)',
+      shortLabel: 'Prepare',
       icon: Wand2,
       color: 'text-emerald-600 dark:text-emerald-400',
       activeBg: 'bg-emerald-500/10 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300',
       badge: 'Emerald Green',
     },
     {
+      id: 'build',
+      label: '3. Build (ML Studio)',
+      shortLabel: 'Build',
+      icon: Hammer,
+      color: 'text-indigo-600 dark:text-indigo-400',
+      activeBg: 'bg-indigo-500/10 dark:bg-indigo-950/40 border-indigo-500 text-indigo-700 dark:text-indigo-300',
+      badge: 'Indigo V2',
+    },
+    {
       id: 'benchmark',
-      label: '3. Model Performance Benchmark',
-      shortLabel: 'ML Lift Benchmark',
+      label: '4. Benchmark (V1)',
+      shortLabel: 'Benchmark',
       icon: Trophy,
       color: 'text-amber-600 dark:text-amber-400',
       activeBg: 'bg-amber-500/10 dark:bg-amber-950/40 border-amber-500 text-amber-700 dark:text-amber-300',
-      badge: 'Amber Killer Feature',
+      badge: 'Amber',
     },
     {
       id: 'export',
-      label: '4. Safe Execution & Excel Export',
-      shortLabel: 'Audit Export',
+      label: '5. Export & Audit',
+      shortLabel: 'Export',
       icon: FileSpreadsheet,
       color: 'text-purple-600 dark:text-purple-400',
       activeBg: 'bg-purple-500/10 dark:bg-purple-950/40 border-purple-500 text-purple-700 dark:text-purple-300',
@@ -234,6 +248,16 @@ export default function App() {
                 onPipelineApplied={handlePipelineApplied}
               />
             )}
+            {activeTab === 'build' && (
+              <TabBuild
+                sessionData={sessionData}
+                prepVersion={prepVersion}
+                buildMode={buildMode}
+                onChangeBuildMode={setBuildMode}
+                advancedDraft={advancedDraft}
+                onChangeAdvancedDraft={setAdvancedDraft}
+              />
+            )}
             {activeTab === 'benchmark' && (
               <TabBenchmark
                 sessionData={sessionData}
@@ -260,6 +284,8 @@ export default function App() {
         onSessionReady={(data) => {
           setSessionData(data);
           setBenchmarkData(null);
+          setAdvancedDraft(null);
+          setPrepVersion(0);
           setActiveTab('eda');
         }}
       />
