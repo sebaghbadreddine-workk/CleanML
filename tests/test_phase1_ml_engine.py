@@ -20,6 +20,8 @@ from core.feature_engineering import (
     FeatureEngineeringTransformer,
     validate_engineered_features,
     preview_engineered_feature,
+    is_time_only_series,
+    recommend_guided_feature_engineering,
 )
 from core.feature_selection import SafeFeatureSelector
 from core.sklearn_pipeline import build_full_ml_pipeline
@@ -387,6 +389,45 @@ def test_training_job_manager():
     print("[PASS] test_training_job_manager")
 
 
+def test_date_vs_time_only_feature_engineering():
+    df = pd.DataFrame({
+        "date": ["01/07/2025", "05/07/2025", "10/07/2025", "15/07/2025"],
+        "heure": ["22:38:02", "09:09:18", "13:33:32", "00:15:00"],
+        "y": [0, 1, 0, 1],
+    })
+    assert is_time_only_series(df["heure"]) is True
+    assert is_time_only_series(df["date"]) is False
+
+    col_types = {"date": "datetime", "heure": "datetime", "y": "numeric_discrete"}
+    recs = recommend_guided_feature_engineering(df, col_types, {}, target_col="y")
+    date_ops = {r["operation"] for r in recs if r["source_columns"] == ["date"]}
+    heure_ops = {r["operation"] for r in recs if r["source_columns"] == ["heure"]}
+
+    assert {"date_month", "date_dayofweek", "date_is_weekend"}.issubset(date_ops)
+    assert heure_ops == {"date_hour", "date_cyclical_hour"}
+    assert not (heure_ops & {"date_month", "date_dayofweek", "date_is_weekend"})
+
+    # Preview rejects calendar op on time-only column
+    assert_raises(
+        ValueError,
+        preview_engineered_feature,
+        df,
+        {"name": "bad_month", "operation": "date_month", "source_columns": ["heure"]},
+        col_types,
+        "y",
+    )
+
+    # Transform produces valid hour and cyclical hour values
+    tr = FeatureEngineeringTransformer([
+        {"name": "h", "operation": "date_hour", "source_columns": ["heure"]},
+        {"name": "h_cyc", "operation": "date_cyclical_hour", "source_columns": ["heure"]},
+    ])
+    out = tr.fit_transform(df)
+    assert list(out["h"]) == [22.0, 9.0, 13.0, 0.0]
+    assert np.isclose(out["h_cyc_sin"].iloc[3], 0.0) and np.isclose(out["h_cyc_cos"].iloc[3], 1.0)
+    print("[PASS] test_date_vs_time_only_feature_engineering")
+
+
 if __name__ == "__main__":
     test_problem_detection_and_validation()
     test_algorithm_registry_and_validation()
@@ -396,6 +437,7 @@ if __name__ == "__main__":
     test_bank_fraud_guided_and_leakage_rules()
     test_regression_and_tuning_and_string_numeric()
     test_training_job_manager()
+    test_date_vs_time_only_feature_engineering()
     print("=" * 70)
     print(">>> ALL PHASE 1 ML ENGINE TESTS PASSED!")
     print("=" * 70)

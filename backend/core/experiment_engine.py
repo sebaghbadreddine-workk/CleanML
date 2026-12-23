@@ -672,19 +672,19 @@ def build_guided_plan(
             {
                 "algorithm_id": "random_forest_classifier",
                 "display_name": "Random Forest Classifier",
-                "tuning": {"method": "random", "n_iter": 10, "cv_folds": 5},
-                "why": "Strong ensemble baseline for mixed tabular features with built-in feature importance.",
+                "tuning": {"method": "grid", "n_iter": 4, "cv_folds": 5},
+                "why": "Strong ensemble baseline for mixed tabular features with built-in feature importance (60 trees, compact grid).",
             },
             {
                 "algorithm_id": "decision_tree_classifier",
                 "display_name": "Decision Tree Classifier",
-                "tuning": {"method": "grid", "n_iter": 12, "cv_folds": 5},
+                "tuning": {"method": "grid", "n_iter": 6, "cv_folds": 5},
                 "why": "Fast, transparent rule-based baseline to compare against ensemble complexity.",
             },
             {
                 "algorithm_id": "logistic_regression",
                 "display_name": "Logistic Regression",
-                "tuning": {"method": "grid", "n_iter": 6, "cv_folds": 5},
+                "tuning": {"method": "grid", "n_iter": 3, "cv_folds": 5},
                 "why": "Regularized linear classifier testing whether linear feature combinations perform best.",
             },
         ]
@@ -693,24 +693,36 @@ def build_guided_plan(
             {
                 "algorithm_id": "random_forest_regressor",
                 "display_name": "Random Forest Regressor",
-                "tuning": {"method": "random", "n_iter": 10, "cv_folds": 5},
-                "why": "Captures non-linear relationships and interactions across tabular features.",
+                "tuning": {"method": "grid", "n_iter": 4, "cv_folds": 5},
+                "why": "Captures non-linear relationships and interactions across tabular features (60 trees, compact grid).",
             },
             {
                 "algorithm_id": "ridge_regressor",
                 "display_name": "Ridge Regression (Regularized Linear)",
-                "tuning": {"method": "grid", "n_iter": 6, "cv_folds": 5},
+                "tuning": {"method": "grid", "n_iter": 3, "cv_folds": 5},
                 "why": "Interpretable linear model with L2 regularization to stabilize correlated predictors.",
             },
             {
                 "algorithm_id": "decision_tree_regressor",
                 "display_name": "Decision Tree Regressor",
-                "tuning": {"method": "grid", "n_iter": 12, "cv_folds": 5},
+                "tuning": {"method": "grid", "n_iter": 6, "cv_folds": 5},
                 "why": "Simple rule-based tree regressor providing an interpretable non-linear benchmark.",
             },
         ]
 
-    effort = "Fast (~2–5s)" if n_rows <= 2000 else ("Balanced (~5–20s)" if n_rows <= 15000 else "Thorough (>20s)")
+    cv_folds = 5
+    # Baseline: 1 config * 5 folds + 1 final fit = 6 fits
+    # Each tuned candidate: n_configs * 5 folds + 1 refit + 5 secondary CV fits
+    baseline_fits = cv_folds + 1
+    candidate_configs = sum(c["tuning"]["n_iter"] for c in candidates)
+    candidate_fits = sum(c["tuning"]["n_iter"] * cv_folds + 1 + cv_folds for c in candidates)
+    total_configs = 1 + candidate_configs
+    total_fits = baseline_fits + candidate_fits
+
+    effort = (
+        f"Time varies with dataset and hardware "
+        f"({total_configs} configs • {cv_folds}-fold CV • {total_fits} pipeline fits, single-threaded for stability)"
+    )
 
     return {
         "can_train": True,
@@ -722,12 +734,21 @@ def build_guided_plan(
         "feature_selection_reason": fs_reason,
         "candidates": candidates,
         "includes_raw_baseline": True,
-        "tuning_level": "Bounded cross-validated search (max 12 candidates per model)",
+        "work_summary": {
+            "rows_train": n_rows,
+            "cols_input": n_cols,
+            "cv_folds": cv_folds,
+            "total_configs": total_configs,
+            "total_pipeline_fits": total_fits,
+            "baseline_configs": 1,
+            "candidate_configs": candidate_configs,
+        },
+        "tuning_level": f"Compact cross-validated grids ({total_configs} total configs across baseline + {len(candidates)} models)",
         "expected_effort": effort,
         "plain_language_summary": (
             f"CleanML will evaluate a minimal-preprocessing baseline plus {len(candidates)} cleaned candidate algorithms "
-            f"using {p_info['recommended_primary_metric'].upper()} via cross-validation strictly on the 80% Train split, "
-            "then recommend the top performer as champion."
+            f"({total_configs} configs, {total_fits} single-threaded pipeline fits) using {p_info['recommended_primary_metric'].upper()} "
+            "via cross-validation strictly on the 80% Train split, then recommend the top performer as champion."
         ),
     }
 

@@ -79,9 +79,8 @@ ALGORITHM_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "guided_search_space": {
-            "max_depth": [3, 5, 8, 12],
-            "min_samples_leaf": [1, 3, 5],
-            "criterion": ["gini", "entropy"],
+            "max_depth": [3, 6, 10],
+            "min_samples_leaf": [2, 5],
         },
         "advanced_search_space": {
             "max_depth": [3, 5, 7, 10, 15, None],
@@ -178,9 +177,9 @@ ALGORITHM_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "guided_search_space": {
-            "n_estimators": [60, 120],
-            "max_depth": [6, 10, 15],
-            "min_samples_leaf": [1, 3],
+            "n_estimators": [60],
+            "max_depth": [6, 12],
+            "min_samples_leaf": [2, 4],
         },
         "advanced_search_space": {
             "n_estimators": [50, 100, 180],
@@ -305,8 +304,8 @@ ALGORITHM_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "guided_search_space": {
-            "max_depth": [3, 5, 8, 12],
-            "min_samples_leaf": [1, 3, 5],
+            "max_depth": [3, 6, 10],
+            "min_samples_leaf": [2, 5],
         },
         "advanced_search_space": {
             "max_depth": [3, 5, 8, 12, None],
@@ -393,9 +392,9 @@ ALGORITHM_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "guided_search_space": {
-            "n_estimators": [60, 120],
-            "max_depth": [6, 10, 15],
-            "min_samples_leaf": [1, 3],
+            "n_estimators": [60],
+            "max_depth": [6, 12],
+            "min_samples_leaf": [2, 4],
         },
         "advanced_search_space": {
             "n_estimators": [50, 100, 180],
@@ -470,7 +469,7 @@ ALGORITHM_REGISTRY: Dict[str, Dict[str, Any]] = {
             },
         ],
         "guided_search_space": {
-            "alpha": [0.1, 1.0, 10.0, 50.0],
+            "alpha": [0.1, 1.0, 10.0],
         },
         "advanced_search_space": {
             "alpha": [0.01, 0.1, 1.0, 10.0, 50.0, 100.0],

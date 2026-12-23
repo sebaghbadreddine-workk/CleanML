@@ -68,6 +68,33 @@ export default function AdvancedBuilder({
     [draft.included_features, allInputCols]
   );
 
+  const leakageMap = useMemo(() => {
+    const map = {};
+    for (const w of projectDetail?.leakage_warnings || []) {
+      if (w.feature && (w.code === 'id_feature_included' || w.code === 'suspected_target_leakage')) {
+        map[w.feature] = w.message;
+      }
+    }
+    return map;
+  }, [projectDetail]);
+
+  const optedInLeakageCols = useMemo(
+    () => allInputCols.filter((c) => includedSet.has(c) && Boolean(leakageMap[c])),
+    [allInputCols, includedSet, leakageMap]
+  );
+
+  const resetToRecommendedFeatures = () => {
+    const prepCfg = projectDetail?.user_configs || {};
+    const recommended = allInputCols.filter((col) => {
+      if (leakageMap[col]) return false;
+      const cfg = prepCfg[col] || {};
+      const isDropped = cfg.drop === true || cfg.imputation === 'drop_column' || cfg.action_type === 'drop';
+      if (isDropped) return cfg.type === 'datetime';
+      return true;
+    });
+    updateDraft({ included_features: recommended.length > 0 ? recommended : allInputCols });
+  };
+
   // Client-side validation before submission
   const validationErrors = useMemo(() => {
     const errs = [];
@@ -138,7 +165,7 @@ export default function AdvancedBuilder({
     // Keep engineered features included when user manually filtered original features
     if (allExcluded || fsPayload.mode === 'manual') {
       const engOutNames = engEnabled.flatMap((f) =>
-        ['date_cyclical_month', 'date_cyclical_dayofweek'].includes(f.operation)
+        ['date_cyclical_month', 'date_cyclical_dayofweek', 'date_cyclical_hour'].includes(f.operation)
           ? [`${f.name}_sin`, `${f.name}_cos`]
           : [f.name]
       );
@@ -147,9 +174,23 @@ export default function AdvancedBuilder({
       fsPayload.included_features = null;
     }
 
+    // Build effective preprocessing_config respecting user opt-in / exclusions
+    const basePrep = projectDetail?.user_configs || {};
+    const effectivePrep = {};
+    for (const [col, cfg] of Object.entries(basePrep)) {
+      if (col === targetCol) {
+        effectivePrep[col] = { ...cfg };
+      } else if (includedSet.has(col)) {
+        effectivePrep[col] = cfg.type === 'datetime' ? { ...cfg } : { ...cfg, drop: false, action_type: undefined };
+      } else {
+        effectivePrep[col] = { ...cfg, drop: true };
+      }
+    }
+
     onSubmit({
       name: draft.name?.trim() || undefined,
       mode: 'advanced',
+      preprocessing_config: effectivePrep,
       engineered_features: engEnabled,
       feature_selection: fsPayload,
       algorithm_id: draft.algorithm_id,
@@ -243,7 +284,15 @@ export default function AdvancedBuilder({
             <CheckSquare className="w-4 h-4 text-indigo-500" />
             2. Input Features ({includedSet.size}/{allInputCols.length} included)
           </h3>
-          <div className="flex gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={resetToRecommendedFeatures}
+              className="text-emerald-600 dark:text-emerald-400 hover:underline font-semibold"
+            >
+              Reset to recommended
+            </button>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
             <button
               type="button"
               onClick={() => updateDraft({ included_features: [...allInputCols] })}
@@ -261,22 +310,35 @@ export default function AdvancedBuilder({
         <div className="flex flex-wrap gap-2">
           {allInputCols.map((col) => {
             const active = includedSet.has(col);
+            const hasLeakRisk = Boolean(leakageMap[col]);
             return (
               <button
                 key={col}
                 type="button"
                 onClick={() => toggleIncludeFeature(col)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                  active
+                title={hasLeakRisk ? leakageMap[col] : undefined}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 inline-flex items-center gap-1 ${
+                  active && hasLeakRisk
+                    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-semibold'
+                    : active
                     ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-400 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-semibold'
                     : 'bg-slate-100 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
                 }`}
               >
+                {hasLeakRisk && <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />}
                 {col}
               </button>
             );
           })}
         </div>
+        {optedInLeakageCols.length > 0 && (
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Leakage / ID risk opted back in: <strong className="font-mono">{optedInLeakageCols.join(', ')}</strong>. These columns are excluded by default because they can cause memorization or target leakage.
+            </span>
+          </div>
+        )}
       </section>
 
       {/* Section 3: Feature Engineering */}

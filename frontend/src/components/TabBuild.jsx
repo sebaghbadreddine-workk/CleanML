@@ -26,15 +26,45 @@ import AdvancedBuilder from './AdvancedBuilder';
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
-function makeDefaultDraft(projectDetail, algorithms) {
-  const pInfo = projectDetail?.problem_info || {};
+function getLeakageFlaggedFeatures(projectDetail) {
+  const flagged = new Set();
+  for (const w of projectDetail?.leakage_warnings || []) {
+    if (w.feature && (w.code === 'id_feature_included' || w.code === 'suspected_target_leakage')) {
+      flagged.add(w.feature);
+    }
+  }
+  return flagged;
+}
+
+function getRecommendedIncludedColumns(projectDetail, prepOverride = null) {
   const targetCol = projectDetail?.target_col;
   const allCols = (projectDetail?.columns || []).filter((c) => c !== targetCol);
+  const prepCfg = prepOverride || projectDetail?.user_configs || {};
+  const flagged = getLeakageFlaggedFeatures(projectDetail);
+
+  const recommended = allCols.filter((col) => {
+    if (flagged.has(col)) return false;
+    const cfg = prepCfg[col] || {};
+    const isDropped = cfg.drop === true || cfg.imputation === 'drop_column' || cfg.action_type === 'drop';
+    if (isDropped) {
+      // Keep raw datetime columns visible so date/time FE specs stay selectable;
+      // raw unparsed datetime strings are still excluded automatically from estimator inputs.
+      return cfg.type === 'datetime';
+    }
+    return true;
+  });
+
+  return recommended.length > 0 ? recommended : allCols;
+}
+
+function makeDefaultDraft(projectDetail, algorithms) {
+  const pInfo = projectDetail?.problem_info || {};
+  const includedCols = getRecommendedIncludedColumns(projectDetail);
   const firstAlg = algorithms[0] || null;
   return {
     name: '',
     include_baseline: false,
-    included_features: allCols,
+    included_features: includedCols,
     engineered_features: [],
     feature_selection: {
       mode: 'keep_all',
@@ -261,15 +291,28 @@ export default function TabBuild({
       const targetCol = projectDetail?.target_col;
       const allCols = (projectDetail?.columns || []).filter((c) => c !== targetCol);
       const incFromFs = cfg.feature_selection?.included_features;
-      const nextIncluded = incFromFs
-        ? allCols.filter((c) => incFromFs.includes(c))
-        : allCols;
+      const prepCfg = cfg.preprocessing_config || projectDetail?.user_configs || {};
+
+      let nextIncluded;
+      if (Array.isArray(incFromFs) && incFromFs.length > 0) {
+        // Respect the exact source experiment's explicit included_features list
+        nextIncluded = allCols.filter((c) => incFromFs.includes(c));
+      } else {
+        // Preserve drops from the source experiment's preprocessing snapshot & leakage exclusions
+        nextIncluded = allCols.filter((c) => {
+          const cCfg = prepCfg[c] || {};
+          if (cCfg.type === 'id_column') return false;
+          const isDropped = cCfg.drop === true || cCfg.imputation === 'drop_column' || cCfg.action_type === 'drop';
+          if (isDropped) return cCfg.type === 'datetime';
+          return true;
+        });
+      }
 
       onChangeAdvancedDraft({
         _projectId: projectId,
         name: cfg.name || '',
         include_baseline: false,
-        included_features: nextIncluded.length > 0 ? nextIncluded : allCols,
+        included_features: nextIncluded.length > 0 ? nextIncluded : getRecommendedIncludedColumns(projectDetail, prepCfg),
         engineered_features: cfg.engineered_features || [],
         feature_selection: {
           mode: cfg.feature_selection?.mode || 'keep_all',
@@ -467,7 +510,7 @@ export default function TabBuild({
         )
       )}
 
-      {/* Real Recorded Experiments Strip (Phase 3B will provide full Compare UI) */}
+      {/* Recent Recorded Experiments Strip */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-2.5">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -475,7 +518,7 @@ export default function TabBuild({
             Recorded Experiments ({experiments.length})
           </span>
           <span className="text-[11px] text-slate-400">
-            Full comparison table & deployment arrive in Phase 3B / Phase 4.
+            Load any recorded experiment configuration into Advanced Mode to iterate.
           </span>
         </div>
 

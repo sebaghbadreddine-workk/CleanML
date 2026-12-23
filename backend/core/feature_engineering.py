@@ -16,16 +16,22 @@ from pydantic import BaseModel, Field
 NUMERIC_UNARY_OPS = {"square", "sqrt", "log1p", "binning"}
 NUMERIC_BINARY_OPS = {"ratio", "difference", "product"}
 NUMERIC_MULTI_OPS = {"sum"}
-DATE_OPS = {
+CALENDAR_DATE_OPS = {
     "date_year",
     "date_month",
     "date_day",
     "date_dayofweek",
     "date_is_weekend",
-    "date_hour",
     "date_cyclical_month",
     "date_cyclical_dayofweek",
 }
+TIME_OPS = {
+    "date_hour",
+    "date_cyclical_hour",
+}
+DATE_OPS = CALENDAR_DATE_OPS | TIME_OPS
+TIME_ONLY_RE = re.compile(r"^\s*\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\s*([APap][Mm])?\s*$")
+DATETIME_TIME_RE = re.compile(r"\d{1,2}:\d{2}")
 CATEGORICAL_TEXT_OPS = {
     "rare_grouping",
     "frequency_encoding",
@@ -125,6 +131,47 @@ def _safe_numeric(series: pd.Series) -> pd.Series:
     return pd.to_numeric(series, errors="coerce").astype(float)
 
 
+def is_time_only_series(series: pd.Series) -> bool:
+    """
+    Returns True when >=85% of non-null values are time-only strings (e.g. '22:38:02', '09:15', '2:30 PM').
+    """
+    non_null = series.dropna()
+    if len(non_null) == 0:
+        return False
+    sample = non_null.head(100).astype(str)
+    matches = sample.apply(lambda v: bool(TIME_ONLY_RE.match(v)))
+    return float(matches.mean()) >= 0.85
+
+
+def has_time_component_series(series: pd.Series) -> bool:
+    non_null = series.dropna()
+    if len(non_null) == 0:
+        return False
+    sample = non_null.head(100).astype(str)
+    return float(sample.apply(lambda v: bool(DATETIME_TIME_RE.search(v))).mean()) >= 0.50
+
+
+def _extract_hour(series: pd.Series) -> pd.Series:
+    """Fast hour extraction for time-only strings; falls back to pd.to_datetime for full datetimes."""
+    if is_time_only_series(series):
+        def _parse_hr(val):
+            if pd.isna(val):
+                return np.nan
+            s = str(val).strip()
+            m = re.match(r"^(\d{1,2}):\d{2}(?::\d{2}(?:\.\d+)?)?\s*([APap][Mm])?$", s)
+            if not m:
+                return np.nan
+            hr = int(m.group(1))
+            ampm = (m.group(2) or "").lower()
+            if ampm == "pm" and hr < 12:
+                hr += 12
+            elif ampm == "am" and hr == 12:
+                hr = 0
+            return float(hr) if 0 <= hr <= 23 else np.nan
+        return series.map(_parse_hr).astype(float)
+    return _safe_datetime(series).dt.hour.astype(float)
+
+
 def _safe_datetime(series: pd.Series) -> pd.Series:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -203,7 +250,7 @@ class FeatureEngineeringTransformer(BaseEstimator, TransformerMixin):
                 self.column_types_[spec.name] = "numeric_continuous"
                 self.origin_map_[spec.name] = spec.name
 
-            elif op in ("date_cyclical_month", "date_cyclical_dayofweek"):
+            elif op in ("date_cyclical_month", "date_cyclical_dayofweek", "date_cyclical_hour"):
                 for suffix in ("_sin", "_cos"):
                     cname = f"{spec.name}{suffix}"
                     self.generated_columns_.append(cname)
@@ -290,27 +337,41 @@ class FeatureEngineeringTransformer(BaseEstimator, TransformerMixin):
                 df[spec.name] = df[srcs[0]].isna().astype(int)
 
             elif op in DATE_OPS:
-                dt = _safe_datetime(df[srcs[0]])
-                if op == "date_year":
-                    df[spec.name] = dt.dt.year.astype(float)
-                elif op == "date_month":
-                    df[spec.name] = dt.dt.month.astype(float)
-                elif op == "date_day":
-                    df[spec.name] = dt.dt.day.astype(float)
-                elif op == "date_dayofweek":
-                    df[spec.name] = dt.dt.dayofweek.astype(float)
-                elif op == "date_is_weekend":
-                    df[spec.name] = (dt.dt.dayofweek >= 5).astype(float).where(dt.notna(), np.nan)
-                elif op == "date_hour":
-                    df[spec.name] = dt.dt.hour.astype(float)
-                elif op == "date_cyclical_month":
-                    m = dt.dt.month.astype(float)
-                    df[f"{spec.name}_sin"] = np.sin(2 * np.pi * m / 12.0)
-                    df[f"{spec.name}_cos"] = np.cos(2 * np.pi * m / 12.0)
-                elif op == "date_cyclical_dayofweek":
-                    d = dt.dt.dayofweek.astype(float)
-                    df[f"{spec.name}_sin"] = np.sin(2 * np.pi * d / 7.0)
-                    df[f"{spec.name}_cos"] = np.cos(2 * np.pi * d / 7.0)
+                if op == "date_hour":
+                    df[spec.name] = _extract_hour(df[srcs[0]])
+                elif op == "date_cyclical_hour":
+                    hr = _extract_hour(df[srcs[0]])
+                    df[f"{spec.name}_sin"] = np.sin(2 * np.pi * hr / 24.0)
+                    df[f"{spec.name}_cos"] = np.cos(2 * np.pi * hr / 24.0)
+                elif is_time_only_series(df[srcs[0]]):
+                    self.transform_warnings_.append(
+                        f"Skipped calendar operation '{op}' on time-only column '{srcs[0]}'; produced NaN."
+                    )
+                    if op in ("date_cyclical_month", "date_cyclical_dayofweek"):
+                        df[f"{spec.name}_sin"] = np.nan
+                        df[f"{spec.name}_cos"] = np.nan
+                    else:
+                        df[spec.name] = np.nan
+                else:
+                    dt = _safe_datetime(df[srcs[0]])
+                    if op == "date_year":
+                        df[spec.name] = dt.dt.year.astype(float)
+                    elif op == "date_month":
+                        df[spec.name] = dt.dt.month.astype(float)
+                    elif op == "date_day":
+                        df[spec.name] = dt.dt.day.astype(float)
+                    elif op == "date_dayofweek":
+                        df[spec.name] = dt.dt.dayofweek.astype(float)
+                    elif op == "date_is_weekend":
+                        df[spec.name] = (dt.dt.dayofweek >= 5).astype(float).where(dt.notna(), np.nan)
+                    elif op == "date_cyclical_month":
+                        m = dt.dt.month.astype(float)
+                        df[f"{spec.name}_sin"] = np.sin(2 * np.pi * m / 12.0)
+                        df[f"{spec.name}_cos"] = np.cos(2 * np.pi * m / 12.0)
+                    elif op == "date_cyclical_dayofweek":
+                        d = dt.dt.dayofweek.astype(float)
+                        df[f"{spec.name}_sin"] = np.sin(2 * np.pi * d / 7.0)
+                        df[f"{spec.name}_cos"] = np.cos(2 * np.pi * d / 7.0)
 
             elif op == "rare_grouping":
                 keep_cats = self.fitted_state_[spec.name]["keep_cats"]
@@ -355,6 +416,10 @@ def preview_engineered_feature(
     available_cols = [c for c in train_df.columns if c != target_col]
     validated = validate_engineered_features([spec_dict], available_cols, col_types, target_col)
     spec = validated[0]
+    if spec.operation in CALENDAR_DATE_OPS and is_time_only_series(train_df[spec.source_columns[0]]):
+        raise ValueError(
+            f"Column '{spec.source_columns[0]}' contains time-only values; use 'date_hour' or 'date_cyclical_hour' instead of '{spec.operation}'."
+        )
 
     transformer = FeatureEngineeringTransformer([spec.model_dump()])
     X_train_feats = train_df[available_cols]
@@ -394,24 +459,44 @@ def recommend_guided_feature_engineering(
             continue
         stat = col_stats.get(col, {})
 
-        # 1. Date-part extraction for datetime columns (even if raw datetime is dropped later)
+        # 1. Date / Time-only extraction (distinguish actual values, not just column names)
         if ctype == "datetime":
-            for op, suffix, desc in [
-                ("date_month", "month", "Extract month from datetime column"),
-                ("date_dayofweek", "dayofweek", "Extract day of week (0=Mon..6=Sun)"),
-                ("date_is_weekend", "is_weekend", "Flag weekend observations"),
-            ]:
-                fname = f"{col}_{suffix}"
-                if fname not in existing_names:
-                    recommendations.append({
-                        "name": fname,
-                        "operation": op,
-                        "source_columns": [col],
-                        "params": {},
-                        "enabled": True,
-                        "reason": f"{desc} before dropping raw date string '{col}'."
-                    })
-                    existing_names.add(fname)
+            if is_time_only_series(train_df[col]):
+                for op, suffix, desc in [
+                    ("date_hour", "hour", "Extract hour (0–23) from time-only column"),
+                    ("date_cyclical_hour", "hour_cyc", "Encode cyclical hour (sin/cos) for 24-hour continuity"),
+                ]:
+                    fname = f"{col}_{suffix}"
+                    if fname not in existing_names:
+                        recommendations.append({
+                            "name": fname,
+                            "operation": op,
+                            "source_columns": [col],
+                            "params": {},
+                            "enabled": True,
+                            "reason": f"{desc} before dropping raw time string '{col}'."
+                        })
+                        existing_names.add(fname)
+            else:
+                date_items = [
+                    ("date_month", "month", "Extract month from date column"),
+                    ("date_dayofweek", "dayofweek", "Extract day of week (0=Mon..6=Sun)"),
+                    ("date_is_weekend", "is_weekend", "Flag weekend observations"),
+                ]
+                if has_time_component_series(train_df[col]):
+                    date_items.append(("date_hour", "hour", "Extract hour (0–23) from datetime column"))
+                for op, suffix, desc in date_items:
+                    fname = f"{col}_{suffix}"
+                    if fname not in existing_names:
+                        recommendations.append({
+                            "name": fname,
+                            "operation": op,
+                            "source_columns": [col],
+                            "params": {},
+                            "enabled": True,
+                            "reason": f"{desc} before dropping raw date string '{col}'."
+                        })
+                        existing_names.add(fname)
             continue
 
         if col in dropped or ctype == "id_column":
