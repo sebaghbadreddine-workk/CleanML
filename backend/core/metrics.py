@@ -13,6 +13,7 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
     f1_score,
+    fbeta_score,
     roc_auc_score,
     average_precision_score,
     log_loss,
@@ -29,6 +30,7 @@ CLASSIFICATION_METRICS = [
     {"id": "f1_macro", "label": "F1 Macro", "higher_is_better": True},
     {"id": "f1_weighted", "label": "F1 Weighted", "higher_is_better": True},
     {"id": "f1_pos", "label": "F1 Positive Class", "higher_is_better": True},
+    {"id": "f2_pos", "label": "F2 Positive Class", "higher_is_better": True},
     {"id": "pr_auc", "label": "PR-AUC (Average Precision)", "higher_is_better": True},
     {"id": "roc_auc", "label": "ROC-AUC", "higher_is_better": True},
     {"id": "balanced_accuracy", "label": "Balanced Accuracy", "higher_is_better": True},
@@ -187,7 +189,7 @@ def detect_problem_type(
                 "message": f"Smallest class '{vc.idxmin()}' has only {min_count} samples in this partition. Cross-validation folds will be reduced safely."
             })
 
-        supported = [m for m in CLASSIFICATION_METRICS if is_binary or m["id"] not in ["f1_pos", "pr_auc"]]
+        supported = [m for m in CLASSIFICATION_METRICS if is_binary or m["id"] not in ["f1_pos", "f2_pos", "pr_auc"]]
         return {
             "problem_type": "classification",
             "target_col": target_col,
@@ -352,7 +354,13 @@ def get_sklearn_scorer(metric_id: str, problem_type: str, pos_label: Any = 1, is
         if metric_id == "recall_macro":
             return make_scorer(recall_score, average="macro", zero_division=0)
         if metric_id == "f1_pos":
+            if not is_binary:
+                raise ValueError("f1_pos is supported for binary classification only.")
             return make_scorer(f1_score, pos_label=pos_label, zero_division=0)
+        if metric_id == "f2_pos":
+            if not is_binary:
+                raise ValueError("f2_pos is supported for binary classification only.")
+            return make_scorer(fbeta_score, beta=2, pos_label=pos_label, zero_division=0)
         if metric_id == "pr_auc":
             return make_scorer(average_precision_score, response_method="predict_proba", pos_label=pos_label)
         if metric_id == "roc_auc":
@@ -394,6 +402,7 @@ def compute_classification_metrics(
 
     if is_binary and pos_label is not None:
         metrics["f1_pos"] = round(float(f1_score(y_true, y_pred, pos_label=pos_label, zero_division=0)), 4)
+        metrics["f2_pos"] = round(float(fbeta_score(y_true, y_pred, beta=2, pos_label=pos_label, zero_division=0)), 4)
         metrics["precision_pos"] = round(float(precision_score(y_true, y_pred, pos_label=pos_label, zero_division=0)), 4)
         metrics["recall_pos"] = round(float(recall_score(y_true, y_pred, pos_label=pos_label, zero_division=0)), 4)
         metrics["positive_label"] = str(pos_label)

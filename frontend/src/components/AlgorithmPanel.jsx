@@ -129,19 +129,33 @@ export default function AlgorithmPanel({
                     )}
 
                     {p.type === 'int_or_none' && (
-                      <input
-                        id={inputId}
-                        type="number"
-                        min={p.min}
-                        max={p.max}
-                        step={p.step || 1}
-                        placeholder="None (unlimited)"
-                        value={value === null || value === undefined ? '' : value}
-                        onChange={(e) =>
-                          onChangeHyperparam(p.name, e.target.value === '' ? null : Number(e.target.value))
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                      <div className="space-y-1.5">
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-[11px] text-slate-600 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={value === null}
+                            onChange={(e) =>
+                              onChangeHyperparam(p.name, e.target.checked ? null : p.default)
+                            }
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <span>No limit (unlimited)</span>
+                        </label>
+                        <input
+                          id={inputId}
+                          type="number"
+                          min={p.min}
+                          max={p.max}
+                          step={p.step || 1}
+                          disabled={value === null}
+                          placeholder="No limit"
+                          value={value === null || value === undefined ? '' : value}
+                          onChange={(e) =>
+                            onChangeHyperparam(p.name, e.target.value === '' ? null : Number(e.target.value))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
                     )}
 
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">{p.help}</p>

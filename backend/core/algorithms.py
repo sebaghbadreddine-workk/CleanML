@@ -190,6 +190,96 @@ ALGORITHM_REGISTRY: Dict[str, Dict[str, Any]] = {
             "class_weight": [None, "balanced"],
         },
     },
+    "xgboost_classifier": {
+        "id": "xgboost_classifier",
+        "display_name": "XGBoost Classifier",
+        "family": "gradient_boosting",
+        "problem_types": ["classification"],
+        "supports_proba": True,
+        "supports_feature_importance": True,
+        "supports_coefficients": False,
+        "requires_scaling": False,
+        "description": "Gradient boosted decision trees offering strong performance on imbalanced tabular data.",
+        "strengths": ["Top accuracy on tabular datasets", "Built-in positive-class weighting", "Handles non-linear interactions"],
+        "limitations": ["More sensitive to hyperparameter tuning", "Less directly interpretable than a single tree"],
+        "default_params": {
+            "n_estimators": 300,
+            "learning_rate": 0.05,
+            "max_depth": 6,
+            "subsample": 0.9,
+            "colsample_bytree": 0.9,
+            "scale_pos_weight": 1.0,
+        },
+        "param_schema": [
+            {
+                "name": "n_estimators",
+                "label": "Number of Trees",
+                "type": "int",
+                "min": 10,
+                "max": 1000,
+                "step": 10,
+                "default": 300,
+                "help": "Number of boosting rounds (trees).",
+            },
+            {
+                "name": "learning_rate",
+                "label": "Learning Rate",
+                "type": "float",
+                "min": 0.001,
+                "max": 1.0,
+                "step": 0.01,
+                "default": 0.05,
+                "help": "Step size shrinkage used to prevent overfitting.",
+            },
+            {
+                "name": "max_depth",
+                "label": "Max Tree Depth",
+                "type": "int",
+                "min": 1,
+                "max": 15,
+                "step": 1,
+                "default": 6,
+                "help": "Maximum depth of each boosted tree.",
+            },
+            {
+                "name": "subsample",
+                "label": "Row Subsample Ratio",
+                "type": "float",
+                "min": 0.1,
+                "max": 1.0,
+                "step": 0.05,
+                "default": 0.9,
+                "help": "Fraction of training rows sampled per tree.",
+            },
+            {
+                "name": "colsample_bytree",
+                "label": "Feature Subsample Ratio",
+                "type": "float",
+                "min": 0.1,
+                "max": 1.0,
+                "step": 0.05,
+                "default": 0.9,
+                "help": "Fraction of features sampled per tree.",
+            },
+            {
+                "name": "scale_pos_weight",
+                "label": "Scale Pos Weight",
+                "type": "float",
+                "min": 0.1,
+                "max": 100.0,
+                "step": 0.5,
+                "default": 1.0,
+                "help": "Weight of positive class. Do not combine high values with SMOTE (double correction).",
+            },
+        ],
+        "guided_search_space": {},
+        "advanced_search_space": {
+            "n_estimators": [150, 300],
+            "learning_rate": [0.03, 0.05, 0.1],
+            "max_depth": [4, 6],
+            "subsample": [0.8, 1.0],
+        },
+    },
     "logistic_regression": {
         "id": "logistic_regression",
         "display_name": "Logistic Regression (Linear Classifier)",
@@ -576,6 +666,18 @@ def build_estimator(
         return RandomForestClassifier(random_state=random_state, n_jobs=n_jobs, **sk_params)
     if algorithm_id == "logistic_regression":
         return LogisticRegression(random_state=random_state, **sk_params)
+    if algorithm_id == "xgboost_classifier":
+        try:
+            from xgboost import XGBClassifier
+        except ImportError as exc:
+            raise ValueError("XGBoost is not installed. Install it with: pip install xgboost") from exc
+        return XGBClassifier(
+            random_state=random_state,
+            n_jobs=n_jobs,
+            eval_metric="logloss",
+            verbosity=0,
+            **sk_params,
+        )
     if algorithm_id == "decision_tree_regressor":
         return DecisionTreeRegressor(random_state=random_state, **sk_params)
     if algorithm_id == "random_forest_regressor":

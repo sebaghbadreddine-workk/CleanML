@@ -88,7 +88,7 @@ def _build_scoring_dict(
     else:
         metric_ids = ["accuracy", "balanced_accuracy", "f1_macro", "f1_weighted", "precision_macro", "recall_macro"]
         if is_binary:
-            metric_ids.extend(["f1_pos"])
+            metric_ids.extend(["f1_pos", "f2_pos"])
         if supports_proba:
             metric_ids.append("roc_auc")
             if is_binary:
