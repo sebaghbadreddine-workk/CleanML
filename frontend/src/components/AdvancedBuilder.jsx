@@ -117,6 +117,15 @@ export default function AdvancedBuilder({
         errs.push('Max search candidates must be between 1 and 50.');
       }
     }
+    if (draft.smote_enabled) {
+      if (problemInfo.problem_type !== 'classification') {
+        errs.push('SMOTE is only supported for classification problems.');
+      }
+      const pct = Math.round(Number(draft.smote_ratio ?? 0.3) * 100);
+      if (Number.isNaN(pct) || pct < 1 || pct > 100) {
+        errs.push('SMOTE ratio must be between 1% and 100%.');
+      }
+    }
     if (draft.feature_selection?.mode === 'variance_threshold') {
       const vt = draft.feature_selection.variance_threshold;
       if (Number.isNaN(Number(vt)) || vt < 0 || vt > 10) {
@@ -203,6 +212,8 @@ export default function AdvancedBuilder({
       },
       primary_metric: draft.primary_metric || problemInfo.recommended_primary_metric,
       include_baseline: Boolean(draft.include_baseline),
+      smote_enabled: problemInfo.problem_type === 'classification' ? Boolean(draft.smote_enabled) : false,
+      smote_ratio: Number(draft.smote_ratio ?? 0.3),
     });
   };
 
@@ -398,6 +409,47 @@ export default function AdvancedBuilder({
           supportedMetrics={supportedMetrics}
           onChangeMetric={(m) => updateDraft({ primary_metric: m })}
         />
+
+        {problemInfo.problem_type === 'classification' && (
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-800 dark:text-slate-200">
+                <input
+                  id="smote-toggle"
+                  type="checkbox"
+                  checked={Boolean(draft.smote_enabled)}
+                  onChange={(e) => updateDraft({ smote_enabled: e.target.checked })}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>SMOTE (imbalanced classification)</span>
+              </label>
+
+              {draft.smote_enabled && (
+                <div className="inline-flex items-center gap-2">
+                  <label htmlFor="smote-pct" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                    Minority ratio (%)
+                  </label>
+                  <input
+                    id="smote-pct"
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={Math.round(Number(draft.smote_ratio ?? 0.3) * 100)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      updateDraft({ smote_ratio: raw === '' ? 0 : Number(raw) / 100 });
+                    }}
+                    className="w-20 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Creates synthetic minority examples in training folds only. 30% = minority becomes 30% of majority.
+            </p>
+          </div>
+        )}
       </section>
 
       {/* Validation Errors & Submit Bar */}

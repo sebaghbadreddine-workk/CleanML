@@ -82,6 +82,8 @@ function makeDefaultDraft(projectDetail, algorithms) {
       cv_folds: 5,
     },
     primary_metric: pInfo.recommended_primary_metric || '',
+    smote_enabled: false,
+    smote_ratio: 0.3,
   };
 }
 
@@ -330,6 +332,8 @@ export default function TabBuild({
           cv_folds: cfg.tuning?.cv_folds ?? 5,
         },
         primary_metric: cfg.primary_metric || projectDetail?.problem_info?.recommended_primary_metric || '',
+        smote_enabled: Boolean(cfg.smote_enabled),
+        smote_ratio: cfg.smote_ratio ?? 0.3,
       });
       onChangeBuildMode('advanced');
       toast.success('Loaded experiment configuration into Advanced Mode.');
@@ -542,6 +546,11 @@ export default function TabBuild({
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 uppercase">
                       {exp.mode}
                     </span>
+                    {exp.smote_enabled && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">
+                        SMOTE {Math.round((exp.smote_ratio ?? 0.3) * 100)}%
+                      </span>
+                    )}
                     {exp.is_champion && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
                         Recommended

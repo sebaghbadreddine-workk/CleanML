@@ -51,6 +51,8 @@ class CreateExperimentRequest(BaseModel):
     primary_metric: Optional[str] = None
     include_baseline: bool = False
     async_job: bool = False
+    smote_enabled: bool = False
+    smote_ratio: float = Field(default=0.3, gt=0.0, le=1.0)
 
 
 class GuidedTrainRequest(BaseModel):

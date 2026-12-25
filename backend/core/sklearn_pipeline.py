@@ -399,11 +399,20 @@ def build_full_ml_pipeline(
     hyperparameters: Optional[Dict[str, Any]] = None,
     requires_scaling: bool = False,
     random_state: int = 42,
+    smote_enabled: bool = False,
+    smote_ratio: float = 0.3,
 ) -> Pipeline:
     """
-    Assembles a complete end-to-end scikit-learn Pipeline:
-      coercer -> feature_engineering -> preprocessor -> feature_selector -> estimator
+    Assembles a complete end-to-end pipeline:
+      coercer -> feature_engineering -> preprocessor -> feature_selector -> [smote] -> estimator
+    When smote_enabled is False (default), returns a standard sklearn.pipeline.Pipeline unchanged.
     """
+    if smote_enabled:
+        if problem_type != "classification":
+            raise ValueError("SMOTE is only supported for classification problems.")
+        if smote_ratio <= 0.0 or smote_ratio > 1.0:
+            raise ValueError(f"smote_ratio must be greater than 0 and at most 1.0 (got {smote_ratio}).")
+
     fs_cfg = feature_selection_config or {"mode": "keep_all"}
     included_features = fs_cfg.get("included_features") if fs_cfg.get("mode") == "manual" or fs_cfg.get("included_features") else None
 
@@ -437,10 +446,19 @@ def build_full_ml_pipeline(
         random_state=random_state,
     )
 
-    return Pipeline([
+    steps = [
         ("coercer", coercer),
         ("feature_engineering", fe),
         ("preprocessor", preprocessor),
         ("feature_selector", selector),
-        ("model", estimator),
-    ])
+    ]
+
+    if smote_enabled:
+        from imblearn.pipeline import Pipeline as ImbPipeline
+        from core.smote import SafeSMOTE
+        steps.append(("smote", SafeSMOTE(sampling_strategy=float(smote_ratio), k_neighbors=5, random_state=random_state)))
+        steps.append(("model", estimator))
+        return ImbPipeline(steps)
+
+    steps.append(("model", estimator))
+    return Pipeline(steps)

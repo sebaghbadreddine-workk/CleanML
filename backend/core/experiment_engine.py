@@ -92,6 +92,10 @@ class ExperimentRecord(BaseModel):
     is_champion: bool = False
     is_deployed: bool = False
 
+    smote_enabled: bool = False
+    smote_ratio: float = 0.3
+    smote_summary: Optional[Dict[str, Any]] = None
+
 
 class TrainedPipelineWrapper:
     """
@@ -305,6 +309,8 @@ def run_experiment(
     is_baseline: bool = False,
     is_recommended: bool = False,
     random_state: int = 42,
+    smote_enabled: bool = False,
+    smote_ratio: float = 0.3,
 ) -> Tuple[ExperimentRecord, TrainedPipelineWrapper]:
     """
     Executes a single immutable experiment strictly on train_raw_df (test_raw_df is NEVER fitted or evaluated here).
@@ -384,6 +390,8 @@ def run_experiment(
         hyperparameters=norm_params,
         requires_scaling=alg_spec["requires_scaling"],
         random_state=random_state,
+        smote_enabled=smote_enabled,
+        smote_ratio=smote_ratio,
     )
 
     exp_id = f"exp_{uuid.uuid4().hex[:10]}"
@@ -417,6 +425,32 @@ def run_experiment(
     warning_msgs.extend(getattr(prep_step, "warnings_", []))
     warning_msgs.extend(getattr(sel_step, "selection_warnings_", []))
     warning_msgs.extend(cv_output["warnings"])
+
+    smote_summary = None
+    if smote_enabled and "smote" in fitted_pipe.named_steps:
+        smote_step = fitted_pipe.named_steps["smote"]
+        warning_msgs.extend(getattr(smote_step, "warnings_", []))
+
+        def _restore_keys(counts_dict):
+            if not counts_dict:
+                return {}
+            out = {}
+            for k, v in counts_dict.items():
+                if label_encoder is not None:
+                    try:
+                        out[str(label_encoder.inverse_transform([int(k)])[0])] = int(v)
+                        continue
+                    except Exception:
+                        pass
+                out[str(k)] = int(v)
+            return out
+
+        smote_summary = {
+            "sampler_used": getattr(smote_step, "sampler_used_", "SMOTE"),
+            "k_neighbors": getattr(smote_step, "effective_k_neighbors_", None),
+            "class_counts_before": _restore_keys(getattr(smote_step, "before_counts_", {})),
+            "class_counts_after": _restore_keys(getattr(smote_step, "after_counts_", {})),
+        }
 
     # Deduplicate warnings preserving order
     unique_warnings = list(dict.fromkeys(warning_msgs))
@@ -479,6 +513,9 @@ def run_experiment(
         is_recommended=is_recommended,
         is_champion=False,
         is_deployed=False,
+        smote_enabled=smote_enabled,
+        smote_ratio=float(smote_ratio),
+        smote_summary=smote_summary,
     )
 
     wrapper = TrainedPipelineWrapper(

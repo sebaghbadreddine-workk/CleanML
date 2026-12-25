@@ -333,6 +333,8 @@ def create_experiment(project_id: str, payload: CreateExperimentRequest):
             split_config=session.split_config,
             col_types=session.eda.get("column_types"),
             col_stats=session.eda.get("column_stats"),
+            smote_enabled=payload.smote_enabled,
+            smote_ratio=payload.smote_ratio,
         )
         store.save_experiment(rec, wrapper=wrap)
         created.append(rec)
@@ -393,6 +395,8 @@ def duplicate_experiment_config(project_id: str, experiment_id: str):
             "hyperparameters": exp.hyperparameters,
             "tuning": exp.tuning_config,
             "primary_metric": exp.primary_metric,
+            "smote_enabled": exp.smote_enabled,
+            "smote_ratio": exp.smote_ratio,
         }
     }
 
